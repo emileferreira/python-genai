@@ -116,3 +116,145 @@ def test_python_environments_lifecycle_routes_through_google_genai_client(
     server.shutdown()
     thread.join()
     server.server_close()
+
+
+class _ScottyDownloadHandler(BaseHTTPRequestHandler):
+  captured: list[str] = []
+
+  def do_GET(self) -> None:
+    self.captured.append(f"GET {self.path}")
+    if "?alt=media" in self.path:
+      payload = b"print('downloaded content')\n"
+      self.send_response(200)
+      self.send_header("content-type", "application/octet-stream")
+      self.send_header("content-length", str(len(payload)))
+      self.end_headers()
+      self.wfile.write(payload)
+      return
+    elif "/files" in self.path:
+      payload = json.dumps({"files": [{"name": "main.py"}]}).encode()
+      self.send_response(200)
+      self.send_header("content-type", "application/json")
+      self.send_header("content-length", str(len(payload)))
+      self.end_headers()
+      self.wfile.write(payload)
+      return
+
+    self.send_response(404)
+    self.end_headers()
+
+  def log_message(self, *args) -> None:
+    pass
+
+
+def test_python_environments_files_get_and_download(monkeypatch):
+  monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+  captured: list[str] = []
+  handler = type("Handler", (_ScottyDownloadHandler,), {
+      "captured": captured,
+  })
+  server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+  thread = threading.Thread(target=server.serve_forever, daemon=True)
+  thread.start()
+  try:
+    client = Client(
+        api_key="test-api-key",
+        http_options={
+            "api_version": "v1beta",
+            "base_url": f"http://127.0.0.1:{server.server_port}",
+            "headers": {"X-Goog-Api-Client": "test"},
+        },
+    )
+
+    # Test sync files.get
+    if getattr(client.environments, "_sdk_files", None) is not None:
+      files_res = client.environments.files.get(
+          environment="env_123",
+          path="src/main.py",
+      )
+      files_list = files_res.files if hasattr(files_res, "files") else files_res.get("files", [])
+      assert len(files_list) == 1
+      assert (files_list[0].name if hasattr(files_list[0], "name") else files_list[0]["name"]) == "main.py"
+    else:
+      with pytest.raises(AttributeError, match="only available in the private SDK"):
+        client.environments.files.get(
+            environment="env_123",
+            path="src/main.py",
+        )
+
+    # Test sync files.download
+    downloaded = client.environments.files.download(
+        environment="env_123",
+        path="src/main.py",
+    )
+    assert downloaded == b"print('downloaded content')\n"
+
+    # Test download_file convenience alias
+    downloaded_alias = client.environments.download_file(
+        environment="env_123",
+        path="src/main.py",
+    )
+    assert downloaded_alias == b"print('downloaded content')\n"
+
+  finally:
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+@pytest.mark.asyncio
+async def test_python_environments_async_files_get_and_download(monkeypatch):
+  monkeypatch.delenv("GOOGLE_GENAI_USE_VERTEXAI", raising=False)
+  captured: list[str] = []
+  handler = type("Handler", (_ScottyDownloadHandler,), {
+      "captured": captured,
+  })
+  server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+  thread = threading.Thread(target=server.serve_forever, daemon=True)
+  thread.start()
+  try:
+    client = Client(
+        api_key="test-api-key",
+        http_options={
+            "api_version": "v1beta",
+            "base_url": f"http://127.0.0.1:{server.server_port}",
+        },
+    )
+
+    # Test async files.get
+    if getattr(client.aio.environments, "_sdk_files", None) is not None:
+      files_res = await client.aio.environments.files.get(
+          environment="env_123",
+          path="src/main.py",
+      )
+      files_list = files_res.files if hasattr(files_res, "files") else files_res.get("files", [])
+      assert len(files_list) == 1
+      assert (files_list[0].name if hasattr(files_list[0], "name") else files_list[0]["name"]) == "main.py"
+    else:
+      with pytest.raises(AttributeError, match="only available in the private SDK"):
+        await client.aio.environments.files.get(
+            environment="env_123",
+            path="src/main.py",
+        )
+
+    # Test async files.download
+    downloaded = await client.aio.environments.files.download(
+        environment="env_123",
+        path="src/main.py",
+    )
+    assert downloaded == b"print('downloaded content')\n"
+
+    # Test async download_file convenience alias
+    downloaded_alias = await client.aio.environments.download_file(
+        environment="env_123",
+        path="src/main.py",
+    )
+    assert downloaded_alias == b"print('downloaded content')\n"
+
+  finally:
+    server.shutdown()
+    thread.join()
+    server.server_close()
+
+
+

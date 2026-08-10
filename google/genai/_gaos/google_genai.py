@@ -45,6 +45,7 @@ from .lib.compat_errors import (
     wrap_stream_errors,
 )
 from .sdk import AsyncGenAI, GenAI
+from .types import environments
 from .types import interactions
 from .types.security import Security
 from .utils import BackoffStrategy, RetryConfig, eventstreaming
@@ -761,10 +762,69 @@ class AsyncGeminiNextGenTriggers(GeneratedAsyncTriggers):
             return await async_wrap_sdk_call(super().list_executions, *args, **kwargs)
 
 
+class GeminiNextGenEnvironmentFiles:
+    """Environment files resource backed by the NextGen client."""
+
+    def __init__(self, parent: GeminiNextGenEnvironments):
+        self._parent = parent
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        files_sdk = getattr(super(GeminiNextGenEnvironments, self._parent), 'files', None)
+        if files_sdk is not None and hasattr(files_sdk, 'get'):
+            return wrap_sdk_call(files_sdk.get, *args, **kwargs)
+        raise AttributeError(
+            'environments.files.get is only available in the private SDK.'
+        )
+
+    def download(
+        self,
+        *,
+        environment: str,
+        path: str,
+        http_options: Optional[Any] = None,
+    ) -> bytes:
+        """Downloads binary file content from an environment workspace."""
+        return self._parent.download_file(
+            environment=environment,
+            path=path,
+            http_options=http_options,
+        )
+
+
+class AsyncGeminiNextGenEnvironmentFiles:
+    """Async environment files resource backed by the NextGen client."""
+
+    def __init__(self, parent: AsyncGeminiNextGenEnvironments):
+        self._parent = parent
+
+    async def get(self, *args: Any, **kwargs: Any) -> Any:
+        files_sdk = getattr(super(AsyncGeminiNextGenEnvironments, self._parent), 'files', None)
+        if files_sdk is not None and hasattr(files_sdk, 'get'):
+            return await async_wrap_sdk_call(files_sdk.get, *args, **kwargs)
+        raise AttributeError(
+            'environments.files.get is only available in the private SDK.'
+        )
+
+    async def download(
+        self,
+        *,
+        environment: str,
+        path: str,
+        http_options: Optional[Any] = None,
+    ) -> bytes:
+        """Downloads binary file content from an environment workspace."""
+        return await self._parent.download_file(
+            environment=environment,
+            path=path,
+            http_options=http_options,
+        )
+
+
 class GeminiNextGenEnvironments(GeneratedEnvironments):
     """Public environments resource backed by the NextGen client."""
 
     def __init__(self, api_client: Any):
+        self._api_client = api_client
         sdk = build_google_genai_client(api_client)
         super().__init__(sdk.sdk_configuration, parent_ref=sdk)
 
@@ -776,6 +836,10 @@ class GeminiNextGenEnvironments(GeneratedEnvironments):
         @property
         def with_streaming_response(self):
             return _RawResponseAccessorProxy(super().with_streaming_response)
+
+        @property
+        def files(self) -> GeminiNextGenEnvironmentFiles:
+            return GeminiNextGenEnvironmentFiles(self)
 
         def create_environment(self, *args: Any, **kwargs: Any) -> Any:
             return wrap_sdk_call(super().create_environment, *args, **kwargs)
@@ -802,15 +866,37 @@ class GeminiNextGenEnvironments(GeneratedEnvironments):
             return self.delete_environment(*args, **kwargs)
 
         def get_environment_files(self, *args: Any, **kwargs: Any) -> Any:
-            return wrap_sdk_call(super().get_environment_files, *args, **kwargs)
+            return self.files.get(*args, **kwargs)
 
-        # NOTE: update_environment, patch_environment are handled by fallback if they exist, but we assume they aren't generated based on our openapi.json.
+        def get_files(self, *args: Any, **kwargs: Any) -> Any:
+            return self.files.get(*args, **kwargs)
+
+        def download_file(
+            self,
+            *,
+            environment: str,
+            path: str,
+            http_options: Optional[Any] = None,
+        ) -> bytes:
+            """Downloads binary file content from an environment workspace."""
+            env_name = (
+                environment
+                if environment.startswith('environments/')
+                else f'environments/{environment}'
+            )
+            clean_path = path.lstrip('/')
+            download_path = f'{env_name}/files/{clean_path}?alt=media'
+            return self._api_client.download_file(
+                download_path,
+                http_options=http_options,
+            )
 
 
 class AsyncGeminiNextGenEnvironments(GeneratedAsyncEnvironments):
     """Async public environments resource backed by the NextGen client."""
 
     def __init__(self, api_client: Any):
+        self._api_client = api_client
         sdk = build_google_genai_async_client(api_client)
         super().__init__(sdk.sdk_configuration, parent_ref=sdk)
 
@@ -822,6 +908,10 @@ class AsyncGeminiNextGenEnvironments(GeneratedAsyncEnvironments):
         @property
         def with_streaming_response(self):
             return _AsyncRawResponseAccessorProxy(super().with_streaming_response)
+
+        @property
+        def files(self) -> AsyncGeminiNextGenEnvironmentFiles:
+            return AsyncGeminiNextGenEnvironmentFiles(self)
 
         async def create_environment(self, *args: Any, **kwargs: Any) -> Any:
             return await async_wrap_sdk_call(super().create_environment, *args, **kwargs)
@@ -848,7 +938,30 @@ class AsyncGeminiNextGenEnvironments(GeneratedAsyncEnvironments):
             return await self.delete_environment(*args, **kwargs)
 
         async def get_environment_files(self, *args: Any, **kwargs: Any) -> Any:
-            return await async_wrap_sdk_call(super().get_environment_files, *args, **kwargs)
+            return await self.files.get(*args, **kwargs)
+
+        async def get_files(self, *args: Any, **kwargs: Any) -> Any:
+            return await self.files.get(*args, **kwargs)
+
+        async def download_file(
+            self,
+            *,
+            environment: str,
+            path: str,
+            http_options: Optional[Any] = None,
+        ) -> bytes:
+            """Downloads binary file content from an environment workspace."""
+            env_name = (
+                environment
+                if environment.startswith('environments/')
+                else f'environments/{environment}'
+            )
+            clean_path = path.lstrip('/')
+            download_path = f'{env_name}/files/{clean_path}?alt=media'
+            return await self._api_client.async_download_file(
+                download_path,
+                http_options=http_options,
+            )
 
 
 def _add_output_properties_if_interaction(value: Any) -> Any:
